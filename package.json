@@ -1,0 +1,16 @@
+{
+  "name": "mockforge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MockForge - a mock API builder with live request logs",
+  "scripts": {
+    "install:all": "npm install --include=dev --prefix server && npm install --include=dev --prefix client && npm install",
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "seed": "npm run seed --prefix server",
+    "test": "npm test --prefix server",
+    "build": "npm run build --prefix client"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
