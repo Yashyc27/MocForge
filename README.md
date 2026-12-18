@@ -128,7 +128,7 @@ npm run dev
 ```
 
 - Web app: http://127.0.0.1:5173
-- API: http://127.0.0.1:5000 (health check: `/api/health`)
+- API: http://127.0.0.1:5000 (readiness check: `/api/health`; returns `503` if MongoDB is disconnected)
 
 Or run them in two terminals:
 
@@ -214,7 +214,7 @@ All `/api` endpoints return JSON and need `Authorization: Bearer <token>`, excep
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| GET | `/api/health` | Health check (no login) |
+| GET | `/api/health` | Readiness check (no login); `200` when MongoDB is connected, `503` otherwise |
 | POST | `/api/auth/register` | Create an account. Body: `name`, `email`, `password`. Returns `token`, `user` |
 | POST | `/api/auth/login` | Log in. Body: `email`, `password`. Returns `token`, `user` |
 | GET | `/api/auth/me` | Current user |

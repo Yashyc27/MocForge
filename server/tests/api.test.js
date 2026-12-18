@@ -33,6 +33,25 @@ describe('MockForge API', () => {
     await mongoose.disconnect();
   });
 
+  describe('Health check', () => {
+    test('reports the API and database as ready', async () => {
+      const res = await api().get('/api/health');
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body, { status: 'ok', database: 'connected' });
+    });
+
+    test('reports unavailable when MongoDB is disconnected', async () => {
+      await mongoose.disconnect();
+      try {
+        const res = await api().get('/api/health');
+        assert.equal(res.status, 503);
+        assert.deepEqual(res.body, { status: 'unavailable', database: 'disconnected' });
+      } finally {
+        await mongoose.connect(process.env.MONGO_URI);
+      }
+    });
+  });
+
   describe('Auth', () => {
     test('registers a user and hides the password', async () => {
       const res = await register('Yash Chaudhary', 'yash@example.com');
