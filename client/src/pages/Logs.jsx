@@ -144,7 +144,8 @@ export default function Logs() {
           <div className="empty-state">
             <h2>No requests yet</h2>
             <p className="muted">
-              Call your mock URL, for example <code>curl {window.location.origin}/mock/{project.publicKey}/users</code>, then press Refresh.
+              Call your mock URL, for example
+              <code>curl {window.location.origin}/mock/{project.publicKey}/users</code>, then press Refresh.
             </p>
           </div>
         ) : (
