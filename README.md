@@ -46,7 +46,7 @@ mockforge/
 │   │   ├── validators/       # endpoint validation rules
 │   │   ├── middleware/       # auth, access checks, validation, error handler
 │   │   └── utils/            # asyncHandler, normalizePath
-│   └── tests/api.test.js     # 40 API tests
+│   └── tests/api.test.js     # 46 API tests
 └── client/                   # React app (Vite)
     └── src/
         ├── api.js            # fetch wrapper, adds the JWT and handles errors
@@ -101,8 +101,14 @@ Edit `server/.env` if needed:
 PORT=5000
 HOST=127.0.0.1
 MONGO_URI=mongodb://127.0.0.1:27017/mockforge
-JWT_SECRET=change-this-to-a-long-random-string
+JWT_SECRET=<set-a-unique-random-value-of-at-least-32-bytes>
 CLIENT_ORIGIN=http://127.0.0.1:5173
+TRUST_PROXY=0
+AUTH_RATE_LIMIT_WINDOW_MS=900000
+AUTH_RATE_LIMIT_MAX=10
+MOCK_RATE_LIMIT_WINDOW_MS=60000
+MOCK_RATE_LIMIT_MAX=120
+LOG_RETENTION_DAYS=30
 ```
 
 Note: values already set in your shell environment win over `.env`. If `PORT` is set in your shell, unset it or set it to `5000`.
@@ -154,7 +160,7 @@ With MongoDB running:
 npm test
 ```
 
-The 40 API tests use a separate database (`mockforge_test`) and drop it when they finish. They cover auth, project and endpoint CRUD, owner checks, validation, duplicate endpoints, the public mock route (hit, miss, root path, query string, broken JSON, unknown key), request logs, clearing logs and cascade deletion.
+The API tests use a separate database (`mockforge_test`) and drop it when they finish. They cover auth, project and endpoint CRUD, owner checks, validation, duplicate endpoints, the public mock route (hit, miss, root path, query string, broken JSON, unknown key), request logs, clearing logs and cascade deletion, plus production protections.
 
 ## Deploy a live demo
 
@@ -169,6 +175,7 @@ One free setup: host the server and the built web app together on [Render](https
      - `MONGO_URI`: your Atlas connection string
      - `JWT_SECRET`: a long random string
      - `HOST`: `0.0.0.0`
+     - `TRUST_PROXY`: `1` when using Render's single reverse-proxy hop; configure the actual trusted proxy hop count for your hosting setup
 4. **(Optional) Add the demo data.** Open the Render Shell and run `npm run seed --prefix server`. This clears the database it connects to.
 5. **Test the live URL:**
 
@@ -184,9 +191,11 @@ Notes:
 - If this app sits in a subfolder of the repository, set Render's **Root Directory** to that folder.
 - Render sets `PORT` itself. Do not set it.
 - `HOST` must be `0.0.0.0` on a hosting platform. The local default `127.0.0.1` only accepts connections from the same machine.
-- Set `NODE_ENV=production` to make the server refuse to start without `JWT_SECRET`. The build command installs dev dependencies, so the build still works with this value.
+- Set `NODE_ENV=production` and provide a unique, cryptographically random `JWT_SECRET` of at least 32 bytes. The server refuses to start if the secret is missing or too short. The build command installs dev dependencies, so the build still works with this value.
+- For a same-origin deployment, CORS is not needed. If the browser app uses a different origin, set `CLIENT_ORIGIN` to the exact origin or a comma-separated allow-list of exact origins.
 - Render's free service sleeps after about 15 minutes without traffic. The next request can take up to a minute to wake it.
-- To host the web app and the API on two different domains instead, set `CLIENT_ORIGIN` on the API to the web app origin. The browser then needs `/api` and `/mock` on the web app domain to be rewritten (proxied) to the API.
+- The default auth limit is 10 register/login attempts per 15 minutes per client IP; public mock requests are limited to 120 per minute per client IP. Set `AUTH_RATE_LIMIT_WINDOW_MS`, `AUTH_RATE_LIMIT_MAX`, `MOCK_RATE_LIMIT_WINDOW_MS`, and `MOCK_RATE_LIMIT_MAX` to tune these limits. Configure `TRUST_PROXY` to the actual trusted proxy hop count when deployed behind a proxy; otherwise clients may share a rate-limit key. The in-memory limiter is per server process; use a shared store if deploying multiple instances.
+- Request logs expire after 30 days by default (`LOG_RETENTION_DAYS`). MongoDB TTL cleanup is asynchronous, so retention is approximate rather than an immediate deletion deadline.
 
 ## Try the demo
 
@@ -247,29 +256,30 @@ Request logs after calling the mock URL:
 
 ![Request logs](docs/screenshots/logs.png)
 
-## AI development experience (Code0)
-
-> **Note for the author:** the assessment asks you to use the Code0 VS Code extension and document 3–5 real development activities. Replace this section with your own sessions, in your own words. Do not submit entries you did not do. The structure below is a template for each activity.
-
-### Task 1 — <short name>
-
-- **What I used Code0 for:** e.g. ask it to explain how the public mock route matches a request.
-- **Prompt I gave:** the exact question or instruction.
-- **How Code0 helped:** the explanation, suggestion or code change it gave.
-- **What I verified myself:** how you checked it (read the code, ran the test, called the endpoint with curl). Include the result.
-- **Final outcome:** what changed, or why you rejected the suggestion.
-
-Good candidates in this codebase: explain `server/src/controllers/mock.controller.js`, explain `server/src/middleware/access.js`, write one API test with `supertest`, review the endpoint validation rules in `server/src/validators/endpoint.js`, debug the Mongoose empty-object issue fixed with `minimize: false`, or create the `EndpointForm` React component.
-
 ## Known limitations
 
 - **Exact path match only.** Mock paths do not support parameters (`/users/:id`) or wildcards. `GET /users/1` only matches an endpoint whose path is exactly `/users/1`.
 - **Request details are not saved.** Logs store method, path, status and time only, not request headers or body.
-- **Logs are capped at 50 in the list.** Older rows stay in the database until you clear the logs or delete the project.
+- **Logs are capped at 50 in the list.** Rows expire after the configured retention period; MongoDB TTL cleanup is asynchronous.
 - **Manual refresh on the logs page.** There is no live auto-refresh.
 - **No teams.** Only the project owner can see or change a project. The public mock URL is shared with anyone who needs it.
 - **The public key cannot be rotated.** Create a new project if a key leaks.
 - **Token in localStorage.** Simple, but an httpOnly cookie is safer for production.
 - **No password reset or email verification.**
 - **Small scale only.** No pagination, and log counting is done in the browser on the loaded 50 rows.
+- **Rate limits are per process.** Multiple server instances need a shared rate-limit store for consistent global limits.
 - **Bundler workaround.** `client/package.json` uses `@rollup/wasm-node` through an npm `overrides` entry, because the Windows Application Control policy on the development PC blocked Rollup's native `.node` binary. The WebAssembly build works the same but is a little slower. Remove the override if the native binary runs on your machine.
+
+## AI development experience (Code0)
+
+I used the Code0 agent inside VS Code (connected to Copilot) while working on MockForge. Below are the real sessions I ran, including what they did and what stayed open.
+
+### Session 1: Production hardening
+
+**What I asked:** Make MockForge production-ready. Harden authentication and configuration, limit public request abuse and log growth, fix the logs page when fetching logs fails, and complete the deployment documentation.
+
+**What happened:** The agent made the changes, then a security reviewer helper checked them. The reviewer found two gaps. The server accepted a weak JWT secret if it was only non-empty, and behind Render's proxy the rate limiter could treat all clients as one IP. The agent fixed both: the JWT secret must now be at least 32 bytes, and `TRUST_PROXY` sets the trusted proxy hop count.
+
+The agent also added Helmet security headers, exact-origin CORS, configurable auth and mock rate limits, and log expiry (30 days by default). On the logs page, project details now stay visible when loading logs fails. It updated the README and added tests for these changes.
+
+**Result:** `npm test` passed all 46 tests and `npm run build` succeeded. The agent also reported two critical dependency vulnerabilities from `npm install --prefix server`. It did not have their details, so it could not say they were safe to deploy. That audit is still open, and the app is not deployed yet.
