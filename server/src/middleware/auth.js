@@ -1,6 +1,12 @@
 import jwt from 'jsonwebtoken';
 
-export const JWT_SECRET = () => process.env.JWT_SECRET || 'dev-secret-change-me';
+export const JWT_SECRET = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new Error('JWT_SECRET must be set to a value of at least 32 bytes');
+  }
+  return secret;
+};
 
 export function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';

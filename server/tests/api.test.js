@@ -6,8 +6,9 @@ import app from '../src/app.js';
 import Project from '../src/models/Project.js';
 import Endpoint from '../src/models/Endpoint.js';
 import RequestLog from '../src/models/RequestLog.js';
+import { JWT_SECRET } from '../src/middleware/auth.js';
 
-process.env.JWT_SECRET = 'test-secret';
+process.env.JWT_SECRET = 'test-secret-'.repeat(4);
 process.env.MONGO_URI = 'mongodb://127.0.0.1:27017/mockforge_test';
 
 const api = () => request(app);
@@ -28,6 +29,18 @@ describe('MockForge API', () => {
     await mongoose.connection.dropDatabase();
   });
 
+  test('does not use a built-in JWT signing secret', () => {
+    const configuredSecret = process.env.JWT_SECRET;
+    delete process.env.JWT_SECRET;
+    try {
+      assert.throws(() => JWT_SECRET(), /JWT_SECRET must be set/);
+      process.env.JWT_SECRET = 'too-short';
+      assert.throws(() => JWT_SECRET(), /at least 32 bytes/);
+    } finally {
+      process.env.JWT_SECRET = configuredSecret;
+    }
+  });
+
   after(async () => {
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
@@ -38,6 +51,17 @@ describe('MockForge API', () => {
       const res = await api().get('/api/health');
       assert.equal(res.status, 200);
       assert.deepEqual(res.body, { status: 'ok', database: 'connected' });
+      assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    });
+
+    test('allows only the configured browser origin', async () => {
+      const allowed = await api()
+        .get('/api/health')
+        .set('Origin', 'http://127.0.0.1:5173');
+      assert.equal(allowed.headers['access-control-allow-origin'], 'http://127.0.0.1:5173');
+
+      const denied = await api().get('/api/health').set('Origin', 'https://untrusted.example');
+      assert.equal(denied.headers['access-control-allow-origin'], undefined);
     });
 
     test('reports unavailable when MongoDB is disconnected', async () => {
@@ -444,6 +468,28 @@ describe('MockForge API', () => {
 
       const res = await api().get(`/mock/${publicKey}/users`);
       assert.equal(res.status, 404);
+    });
+  });
+
+  describe('Production protections', () => {
+    test('rate-limits authentication attempts', async () => {
+      for (let i = 0; i < 4; i += 1) {
+        const res = await api().post('/api/auth/login').send({ email: 'bad', password: 'bad' });
+        assert.equal(res.status, 400);
+      }
+
+      const limited = await api()
+        .post('/api/auth/login')
+        .send({ email: 'bad', password: 'bad' });
+      assert.equal(limited.status, 429);
+      assert.equal(limited.body.error, 'Too many requests. Please try again later.');
+    });
+
+    test('expires request logs after the configured retention period', () => {
+      const ttlIndex = RequestLog.schema
+        .indexes()
+        .find(([keys]) => keys.createdAt === 1);
+      assert.equal(ttlIndex?.[1].expireAfterSeconds, 30 * 24 * 60 * 60);
     });
   });
 

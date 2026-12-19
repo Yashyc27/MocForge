@@ -3,11 +3,13 @@ import { body } from 'express-validator';
 import { register, login, me } from '../controllers/auth.controller.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { authRateLimit } from '../middleware/rateLimits.js';
 
 const router = Router();
 
 router.post(
   '/register',
+  authRateLimit,
   [
     body('name')
       .trim()
@@ -30,6 +32,7 @@ router.post(
 
 router.post(
   '/login',
+  authRateLimit,
   [
     body('email').trim().isEmail().withMessage('A valid email is required').normalizeEmail(),
     body('password').isString().notEmpty().withMessage('Password is required'),

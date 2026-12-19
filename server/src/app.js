@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import mongoose from 'mongoose';
 import authRoutes from './routes/auth.routes.js';
 import projectRoutes from './routes/project.routes.js';
@@ -12,7 +13,29 @@ import { notFound, errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173' }));
+const trustProxy = process.env.TRUST_PROXY;
+if (trustProxy) {
+  const hopCount = Number(trustProxy);
+  app.set(
+    'trust proxy',
+    Number.isSafeInteger(hopCount) && hopCount >= 0 ? hopCount : trustProxy
+  );
+}
+
+const allowedOrigins = (process.env.CLIENT_ORIGIN ||
+  (process.env.NODE_ENV === 'production' ? '' : 'http://127.0.0.1:5173'))
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(helmet());
+app.use(
+  cors({
+    origin(origin, callback) {
+      callback(null, !origin || allowedOrigins.includes(origin));
+    },
+  })
+);
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', (_req, res) => {

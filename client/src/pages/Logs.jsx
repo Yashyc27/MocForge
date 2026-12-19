@@ -26,14 +26,24 @@ export default function Logs() {
     let active = true;
     setLoading(true);
 
-    Promise.all([api.getProject(id), api.listLogs(id)])
-      .then(([projectData, logData]) => {
+    Promise.allSettled([api.getProject(id), api.listLogs(id)])
+      .then(([projectResult, logsResult]) => {
         if (!active) return;
-        setProject(projectData.project);
-        setLogs(logData.logs);
-      })
-      .catch((err) => {
-        if (active) setError(err.message);
+
+        const errors = [];
+        if (projectResult.status === 'fulfilled') {
+          setProject(projectResult.value.project);
+        } else {
+          errors.push(projectResult.reason.message);
+        }
+
+        if (logsResult.status === 'fulfilled') {
+          setLogs(logsResult.value.logs);
+        } else {
+          errors.push(logsResult.reason.message);
+        }
+
+        setError(errors.join(' '));
       })
       .finally(() => {
         if (active) setLoading(false);
